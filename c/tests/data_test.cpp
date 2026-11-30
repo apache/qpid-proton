@@ -470,6 +470,38 @@ TEST_CASE("data_format_no_free_space") {
   CHECK(size == 0);
 }
 
+// pn_data_get_atom() must read no more than the node's own payload. pn_atom_t's
+// union holds a pn_bytes_t and a 16 octet uuid, so it is twice the width of the
+// 8 octets a node carries; a copy sized by the destination also takes the 8
+// octets following the payload, which is the next node's links, or heap past
+// the end of the node array when the scalar is the last node.
+TEST_CASE("data_get_atom_payload_only") {
+  auto_free<pn_data_t, pn_data_free> data(pn_data(0));
+  for (uint64_t i = 0; i < 4; i++) {
+    REQUIRE(0 == pn_data_put_ulong(data, i));
+  }
+
+  // A scalar with a following node: the trailing octets are that node's links.
+  pn_data_rewind(data);
+  REQUIRE(pn_data_next(data));
+  REQUIRE(pn_data_next(data));
+  REQUIRE(pn_data_next(data));
+  pn_atom_t atom = pn_data_get_atom(data);
+  REQUIRE(atom.type == PN_ULONG);
+  CHECK(atom.u.as_ulong == 2);
+  const uint8_t *payload = reinterpret_cast<const uint8_t *>(&atom.u);
+  for (size_t i = sizeof(pni_node_payload_t); i < sizeof(atom.u); i++) {
+    CHECK(payload[i] == 0);
+  }
+
+  // The last node has nothing after it, so reading its atom runs off the node
+  // array: a bounds violation a sanitizer or valgrind build catches here.
+  REQUIRE(pn_data_next(data));
+  atom = pn_data_get_atom(data);
+  REQUIRE(atom.type == PN_ULONG);
+  CHECK(atom.u.as_ulong == 3);
+}
+
 TEST_CASE("data_map") {
   auto_free<pn_data_t, pn_data_free> data(pn_data(1));
 
