@@ -2190,7 +2190,9 @@ pn_atom_t pn_data_get_atom(pn_data_t *data)
     memcpy(t.u.as_uuid.bytes, pni_node_bytes(data, node).start, 16);
     break;
   default:
-    memcpy(&t.u, &node->u, sizeof(t.u));
+    // pn_atom_t's union is wider than a node's payload, so the copy is sized by
+    // the source: taking sizeof(t.u) here would read past the node.
+    memcpy(&t.u, &node->u, sizeof(node->u));
     break;
   }
   return t;
