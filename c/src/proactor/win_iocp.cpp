@@ -583,7 +583,7 @@ static int pni_strcasecmp(const char *a, const char *b)
 {
   int diff;
   while (*b) {
-    char aa = *a++, bb = *b++;
+    unsigned char aa = *a++, bb = *b++;
     diff = tolower(aa)-tolower(bb);
     if ( diff!=0 ) return diff;
   }
