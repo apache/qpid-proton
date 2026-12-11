@@ -225,7 +225,7 @@ void pni_inspect_atom(pn_atom_t *atom, pn_fixed_string_t *str)
         pfx = ":";
         quote = false;
         for (unsigned i = 0; i < bin.size; i++) {
-          if (!isalpha(bin.start[i])) {
+          if (!isalpha((unsigned char) bin.start[i])) {
             quote = true;
             break;
           }

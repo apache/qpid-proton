@@ -174,7 +174,7 @@ static size_t pni_substitute(pn_matcher_t *matcher, const char *pattern, char *d
         result++;
       } else {
         size_t idx = 0;
-        while (isdigit(*pattern)) {
+        while (isdigit((unsigned char) *pattern)) {
           idx *= 10;
           idx += *pattern++ - '0';
         }
