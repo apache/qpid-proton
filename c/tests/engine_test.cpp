@@ -21,8 +21,10 @@
 
 #include "./pn_test.hpp"
 
+#include <proton/codec.h>
 #include <proton/engine.h>
 #include <cstring>
+#include <string>
 
 using namespace pn_test;
 
@@ -750,6 +752,96 @@ TEST_CASE("delivery_tag_limit") {
   pn_delivery_tag_t binary_sent = pn_delivery_tag(d6);
   REQUIRE(binary_sent.size == 32);
   REQUIRE(memcmp(binary_sent.start, binary_tag, 32) == 0);
+
+  pn_transport_unbind(t1);
+  pn_transport_free(t1);
+  pn_connection_free(c1);
+
+  pn_transport_unbind(t2);
+  pn_transport_free(t2);
+  pn_connection_free(c2);
+}
+
+TEST_CASE("remote_disposition_data") {
+  // A peer decides how large the encoding of a disposition's outcome is: the
+  // annotations of a modified outcome, like the description of a rejected
+  // one, are not bounded by anything the library picks. Reading that outcome
+  // back in its raw form must return the octets the peer sent, all of them.
+  // The annotation value is on the heap so that nothing resembling it is in
+  // reach of a read that runs off the end of a stack buffer.
+  const std::string annotation(2048, 'x');
+
+  pn_connection_t *c1 = pn_connection();
+  pn_transport_t *t1 = pn_transport();
+  pn_transport_bind(t1, c1);
+
+  pn_connection_t *c2 = pn_connection();
+  pn_transport_t *t2 = pn_transport();
+  pn_transport_set_server(t2);
+  pn_transport_bind(t2, c2);
+
+  test_setup(c1, t1, c2, t2);
+
+  pn_link_t *tx = pn_link_head(c1, (PN_LOCAL_ACTIVE | PN_REMOTE_ACTIVE));
+  REQUIRE(tx);
+  pn_link_t *rx = pn_link_head(c2, (PN_LOCAL_ACTIVE | PN_REMOTE_ACTIVE));
+  REQUIRE(rx);
+  pn_link_flow(rx, 1);
+
+  pn_delivery_t *sd = pn_delivery(tx, pn_dtag("tag", 3));
+  while (pump(t1, t2)) {
+    process_endpoints(c1);
+    process_endpoints(c2);
+  }
+  REQUIRE(pn_delivery_writable(sd));
+  pn_link_send(tx, "ABC", 4);
+  pn_link_advance(tx);
+  while (pump(t1, t2)) {
+    process_endpoints(c1);
+    process_endpoints(c2);
+  }
+
+  // The receiver modifies the delivery, annotating it with more than fits in
+  // the scratch buffer that pni_disposition_to_raw() encodes into.
+  pn_delivery_t *rd = pn_link_current(rx);
+  REQUIRE(rd);
+  pn_data_t *annotations = pn_disposition_annotations(pn_delivery_local(rd));
+  REQUIRE(annotations);
+  pn_data_put_map(annotations);
+  pn_data_enter(annotations);
+  pn_data_put_symbol(annotations, pn_bytes("key"));
+  pn_data_put_string(annotations, pn_bytes(annotation));
+  pn_data_exit(annotations);
+  pn_delivery_update(rd, PN_MODIFIED);
+  pn_delivery_settle(rd);
+  while (pump(t1, t2)) {
+    process_endpoints(c1);
+    process_endpoints(c2);
+  }
+
+  // What the sender sees. pn_disposition_data() is what the Ruby and Go
+  // bindings expose as Disposition#data and Disposition.Data().
+  REQUIRE(pn_delivery_remote_state(sd) == PN_MODIFIED);
+  pn_data_t *raw = pn_disposition_data(pn_delivery_remote(sd));
+  REQUIRE(raw);
+  pn_data_rewind(raw);
+  REQUIRE(pn_data_next(raw));
+  REQUIRE(pn_data_type(raw) == PN_LIST);
+  REQUIRE(pn_data_enter(raw));
+  REQUIRE(pn_data_next(raw)); // failed
+  REQUIRE(pn_data_next(raw)); // undeliverable
+  REQUIRE(pn_data_next(raw));
+  REQUIRE(pn_data_type(raw) == PN_MAP);
+  REQUIRE(pn_data_enter(raw));
+  REQUIRE(pn_data_next(raw));
+  pn_bytes_t key = pn_data_get_symbol(raw);
+  CHECK(std::string(key.start, key.size) == "key");
+  REQUIRE(pn_data_next(raw));
+  pn_bytes_t value = pn_data_get_string(raw);
+  REQUIRE(value.size == annotation.size());
+  CHECK(std::string(value.start, value.size) == annotation);
+
+  pn_delivery_settle(sd);
 
   pn_transport_unbind(t1);
   pn_transport_free(t1);

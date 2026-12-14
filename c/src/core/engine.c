@@ -1892,39 +1892,61 @@ void pni_disposition_to_raw(pn_disposition_t *disposition) {
 
   char buffer[512];
   pn_rwbytes_t bytes = {.size=sizeof(buffer), .start=&buffer[0]};
-  pni_emitter_t emitter = make_emitter_from_bytes(bytes);
-  pni_compound_context compound = make_compound();
+  pn_rwbytes_t grown = {0, NULL};
+  pni_emitter_t emitter;
 
-  switch (type) {
-    case PN_DISP_EMPTY:
-      break;
-    case PN_DISP_RECEIVED:
-      emit_received_disposition(&emitter, &compound, &disposition->u.s_received);
-      break;
-    case PN_DISP_ACCEPTED:
-      emit_list0(&emitter, &compound);
-      break;
-    case PN_DISP_RELEASED:
-      emit_list0(&emitter, &compound);
-      break;
-    case PN_DISP_REJECTED:
-      emit_rejected_disposition(&emitter, &compound, &disposition->u.s_rejected);
-      break;
-    case PN_DISP_MODIFIED:
-      emit_modified_disposition(&emitter, &compound, &disposition->u.s_modified);
-      break;
-    case PN_DISP_TRANSACTIONAL:
-      emit_transactional_disposition(&emitter, &compound, &disposition->u.s_transactional);
-      break;
-  }
+  // An emitter that runs out of output writes nothing beyond the end of it,
+  // but still counts what it would have written, so emitter.position is the
+  // size the encoding needs. A condition description, a modified
+  // disposition's annotations or a transactional id can all be larger than
+  // buffer, so emit again into a buffer of that size before taking the bytes.
+  do {
+    emitter = make_emitter_from_bytes(bytes);
+    pni_compound_context compound = make_compound();
+
+    switch (type) {
+      case PN_DISP_EMPTY:
+        break;
+      case PN_DISP_RECEIVED:
+        emit_received_disposition(&emitter, &compound, &disposition->u.s_received);
+        break;
+      case PN_DISP_ACCEPTED:
+        emit_list0(&emitter, &compound);
+        break;
+      case PN_DISP_RELEASED:
+        emit_list0(&emitter, &compound);
+        break;
+      case PN_DISP_REJECTED:
+        emit_rejected_disposition(&emitter, &compound, &disposition->u.s_rejected);
+        break;
+      case PN_DISP_MODIFIED:
+        emit_modified_disposition(&emitter, &compound, &disposition->u.s_modified);
+        break;
+      case PN_DISP_TRANSACTIONAL:
+        emit_transactional_disposition(&emitter, &compound, &disposition->u.s_transactional);
+        break;
+    }
+
+    // The second pass is sized from the first one, so it always fits.
+    if (!resize_required(&emitter) || grown.start) break;
+    bytes = pn_rwbytes_realloc(&grown, emitter.position);
+  } while (bytes.start);
 
   if (type != PN_DISP_EMPTY) {
+    // Take only what the emitter wrote. If the larger buffer could not be
+    // allocated there is nothing to take, but the union still has to be
+    // cleared before it is reinterpreted as a custom disposition.
+    bool emitted = !resize_required(&emitter);
     pn_disposition_clear(disposition);
-    disposition->u.s_custom.data_raw = pn_bytes_dup(make_bytes_from_emitter(emitter));
+    if (emitted) {
+      disposition->u.s_custom.data_raw = pn_bytes_dup(make_bytes_from_emitter(emitter));
+    }
   }
 
   disposition->type = PN_DISP_CUSTOM;
   disposition->u.s_custom.type = type;
+
+  pn_rwbytes_free(grown);
 }
 
 pn_data_t *pn_disposition_data(pn_disposition_t *disposition)
