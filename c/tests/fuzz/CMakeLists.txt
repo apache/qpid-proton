@@ -82,6 +82,10 @@ target_link_libraries (fuzz-connection-driver ${FUZZING_QPID_PROTON_CORE_LIBRARY
 pn_add_fuzz_test (fuzz-message-decode fuzz-message-decode.c)
 target_link_libraries (fuzz-message-decode ${FUZZING_QPID_PROTON_CORE_LIBRARY})
 
+# Server-role SASL handshake: untrusted client bytes at a server transport
+pn_add_fuzz_test (fuzz-frame-sasl fuzz-frame-sasl.c)
+target_link_libraries (fuzz-frame-sasl ${FUZZING_QPID_PROTON_CORE_LIBRARY})
+
 # pn_url_parse is not in proton core and is only used by messenger so compile specially
 pn_add_fuzz_test (fuzz-url
   fuzz-url.c
