@@ -102,3 +102,11 @@ endif()
 
 # pni_sniff_header is internal so it has to be compiled specially
 pn_add_fuzz_test (fuzz-sniff-header fuzz-sniff-header.c ${C_SOURCE_DIR}/core/autodetect.c)
+
+# TLS client facing a hostile server: new pn_tls API with TLS objects
+# linked in statically (object library; -l form does not resolve for OBJECT libs)
+if (TARGET qpid-proton-tls-objects)
+  pn_add_fuzz_test (fuzz-tls-client fuzz-tls-client.c $<TARGET_OBJECTS:qpid-proton-tls-objects>)
+  target_link_libraries (fuzz-tls-client ${FUZZING_QPID_PROTON_CORE_LIBRARY})
+  target_compile_definitions(fuzz-tls-client PRIVATE PROTON_DECLARE_STATIC)
+endif()
