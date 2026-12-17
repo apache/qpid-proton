@@ -82,6 +82,10 @@ target_link_libraries (fuzz-connection-driver ${FUZZING_QPID_PROTON_CORE_LIBRARY
 pn_add_fuzz_test (fuzz-message-decode fuzz-message-decode.c)
 target_link_libraries (fuzz-message-decode ${FUZZING_QPID_PROTON_CORE_LIBRARY})
 
+# Proactor event loop over an in-process loopback connection
+pn_add_fuzz_test (fuzz-proactor-loop fuzz-proactor-loop.c)
+target_link_libraries (fuzz-proactor-loop ${FUZZING_QPID_PROTON_CORE_LIBRARY} ${FUZZING_QPID_PROTON_PROACTOR_LIBRARY})
+
 # pn_url_parse is not in proton core and is only used by messenger so compile specially
 pn_add_fuzz_test (fuzz-url
   fuzz-url.c
